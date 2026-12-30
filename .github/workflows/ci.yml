@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Validate Firefox MV3 manifest.json
+        run: |
+          node -e "
+            const fs = require('fs');
+            const m = JSON.parse(fs.readFileSync('manifest.json','utf8'));
+            if (m.manifest_version !== 3) { console.error('Expected manifest_version 3'); process.exit(1); }
+            if (!m.browser_specific_settings?.gecko?.id) { console.error('Missing browser_specific_settings.gecko.id'); process.exit(1); }
+            if (!Array.isArray(m.background?.scripts) || !m.background.scripts.includes('background.js')) { console.error('Expected background.scripts with background.js'); process.exit(1); }
+            for (const s of m.background.scripts) {
+              if (!fs.existsSync(s)) { console.error('Missing background script: ' + s); process.exit(1); }
+            }
+            console.log('Firefox manifest v' + m.version + ' (' + m.browser_specific_settings.gecko.id + ') OK');
+          "
+      - name: Check JS syntax
+        run: |
+          for f in *.js lib/*.js; do
+            if [ -f "$f" ]; then
+              node --check "$f"
+            fi
+          done
+      - name: Build XPI package
+        run: |
+          zip -r freemovie-extension-firefox.xpi manifest.json *.html *.js *.css *.png *.woff2 lib/
+          unzip -t freemovie-extension-firefox.xpi
